@@ -27,8 +27,8 @@ jobs:
       - name: Install Android SDK packages
         shell: bash
         run: |
-          sdkmanager --licenses < <(yes) > /dev/null
-          sdkmanager "platforms;android-37" "build-tools;37.0.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses < <(yes) > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;37.0.0"
       - name: Build, test and lint
         run: ./gradlew --no-daemon :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest :app:lintDebug
       - name: Upload debug APK and reports

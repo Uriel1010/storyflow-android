@@ -37,8 +37,8 @@ jobs:
       - name: Install Android SDK packages
         shell: bash
         run: |
-          sdkmanager --licenses < <(yes) > /dev/null
-          sdkmanager "platforms;android-37" "build-tools;37.0.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses < <(yes) > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;37.0.0"
       - name: Build and verify signed APK
         shell: bash
         env:
