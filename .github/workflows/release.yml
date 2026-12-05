@@ -1,0 +1,75 @@
+name: Signed beta release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build (must match appVersionName)
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ inputs.tag }}
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+      - name: Validate version
+        shell: bash
+        run: |
+          VERSION="$(sed -n 's/^appVersionName=//p' gradle.properties | tr -d '\r')"
+          test "$RELEASE_TAG" = "v$VERSION"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          sdkmanager --licenses < <(yes) > /dev/null
+          sdkmanager "platforms;android-37" "build-tools;37.0.0"
+      - name: Build and verify signed APK
+        shell: bash
+        env:
+          STORYFLOW_SIGNING_KEY_BASE64: ${{ secrets.STORYFLOW_SIGNING_KEY_BASE64 }}
+          STORYFLOW_KEYSTORE_PASSWORD: ${{ secrets.STORYFLOW_KEYSTORE_PASSWORD }}
+          STORYFLOW_KEY_ALIAS: ${{ secrets.STORYFLOW_KEY_ALIAS }}
+          STORYFLOW_KEY_PASSWORD: ${{ secrets.STORYFLOW_KEY_PASSWORD }}
+          STORYFLOW_KEYSTORE_PATH: ${{ runner.temp }}/storyflow-signing.p12
+        run: |
+          set -euo pipefail
+          : "${STORYFLOW_SIGNING_KEY_BASE64:?Configure signing secrets first; see docs/RELEASING.md}"
+          : "${STORYFLOW_KEYSTORE_PASSWORD:?Missing keystore password}"
+          : "${STORYFLOW_KEY_ALIAS:?Missing key alias}"
+          : "${STORYFLOW_KEY_PASSWORD:?Missing key password}"
+          umask 077
+          trap 'rm -f "$STORYFLOW_KEYSTORE_PATH"' EXIT
+          printf '%s' "$STORYFLOW_SIGNING_KEY_BASE64" | base64 --decode > "$STORYFLOW_KEYSTORE_PATH"
+          ./gradlew --no-daemon :app:verifyReleaseSigning :app:assembleRelease :app:testDebugUnitTest :app:lintDebug
+          APK=app/build/outputs/apk/release/app-release.apk
+          SIGNER="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          "$SIGNER" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/signature.txt"
+          ACTUAL="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/signature.txt" | head -n 1)"
+          EXPECTED="$(tr -d '[:space:]' < docs/release-signing-certificate.sha256)"
+          test "$ACTUAL" = "$EXPECTED"
+          mkdir -p dist
+          cp "$APK" "dist/StoryFlow-${RELEASE_TAG#v}.apk"
+          cp docs/release-signing-certificate.pem dist/
+          (cd dist && sha256sum StoryFlow-*.apk > SHA256SUMS.txt)
+      - name: Publish beta release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$RELEASE_TAG" dist/* --verify-tag --prerelease --title "StoryFlow ${RELEASE_TAG#v}" --notes-file .github/release-notes.md

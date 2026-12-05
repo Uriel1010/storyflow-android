@@ -1,0 +1,35 @@
+# Local build state and SDK paths
+.gradle/
+.kotlin/
+**/build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Credentials and signing material never belong in Git
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.key
+keystore.properties
+signing/
+private/
+
+# Distributable binaries are release assets, not source history
+*.apk
+*.aab
+dist/
+
+# User media, device diagnostics and scratch work
+*.mp4
+*.mov
+*.webm
+*.log
+captures/
+work/
